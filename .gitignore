@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+
+# IDE and editor files
+.idea/
+.vscode/
+*.suo
+*.user
+*.swp
+*~
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and tool caches
+*.log
+.vite/
+coverage/
+
+# Portrait directory placeholder is no longer needed in Git
+public/images/.gitkeep
