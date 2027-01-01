@@ -5,6 +5,7 @@ import { Container } from '../layout/Container'
 const links = [
   { label: 'Home', href: '#home' },
   { label: 'About', href: '#about' },
+  { label: 'Skills', href: '#skills' },
   { label: 'Work', href: '#work' },
   { label: 'Journey', href: '#journey' },
   { label: 'Contact', href: '#contact' },
@@ -16,13 +17,45 @@ export function Navigation() {
   const toggleRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
+    const targets = links.flatMap(link => {
+      const element = document.querySelector<HTMLElement>(link.href)
+      return element ? [{ href: link.href, element }] : []
+    })
+    let positions: { href: string; top: number }[] = []
+    let frame = 0
+    function measure() {
+      positions = targets.map(({ href, element }) => ({ href, top: element.getBoundingClientRect().top + window.scrollY }))
+    }
+    function update() {
+      frame = 0
+      const marker = window.scrollY + window.innerHeight * 0.3
+      let current = '#home'
+      for (const position of positions) if (position.top <= marker) current = position.href
+      if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) current = positions.at(-1)?.href ?? current
+      setActive(current)
+    }
+    function onScroll() {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    function onResize() { measure(); onScroll() }
     function syncHash() {
       const hash = window.location.hash || '#home'
       if (links.some(link => link.href === hash)) setActive(hash)
     }
+    measure()
     syncHash()
+    const resize = new ResizeObserver(onResize)
+    if (document.querySelector('main')) resize.observe(document.querySelector('main')!)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize)
     window.addEventListener('hashchange', syncHash)
-    return () => window.removeEventListener('hashchange', syncHash)
+    return () => {
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('hashchange', syncHash)
+    }
   }, [])
 
   useEffect(() => {
@@ -69,7 +102,7 @@ export function Navigation() {
         >
           {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
         </button>
-        <nav id="mobile-navigation" className="mobile-nav" aria-label="Mobile navigation" hidden={!open}>
+        <nav id="mobile-navigation" className="mobile-nav" aria-label="Mobile navigation" data-open={open} inert={!open} aria-hidden={!open}>
           {links.map(({ label, href }) => (
             <a key={href} href={href} aria-current={active === href ? 'location' : undefined} onClick={() => setOpen(false)}>{label}</a>
           ))}

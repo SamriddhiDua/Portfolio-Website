@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { createVisibilityObserver } from '../../motion/visibilityObserver'
 
 type AtmosphereProps = {
   density?: 'low' | 'medium'
@@ -133,11 +134,11 @@ export function Atmosphere({ density = 'low' }: AtmosphereProps) {
       gl.uniform2f(resolution, width, height)
       gl.uniform1f(size, 2 * dpr)
       gl.uniform1f(points, 0)
-      gl.uniform1f(alpha, 0.045)
+      gl.uniform1f(alpha, 0.025)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW)
       gl.drawArrays(gl.LINES, 0, vertices.length / 2)
       gl.uniform1f(points, 1)
-      gl.uniform1f(alpha, 0.24)
+      gl.uniform1f(alpha, 0.18)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(coords.flatMap(p => [p.x, p.y])), gl.DYNAMIC_DRAW)
       gl.drawArrays(gl.POINTS, 0, coords.length)
       host!.dataset.ready = 'true'
@@ -161,13 +162,17 @@ export function Atmosphere({ density = 'low' }: AtmosphereProps) {
     }
     function resize() {
       const rect = host!.getBoundingClientRect()
-      width = Math.max(1, rect.width)
-      height = Math.max(1, rect.height)
-      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const nextWidth = Math.max(1, rect.width)
+      const nextHeight = Math.max(1, rect.height)
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
+      if (width === nextWidth && height === nextHeight && dpr === nextDpr) return
+      width = nextWidth
+      height = nextHeight
+      dpr = nextDpr
       canvas!.width = Math.round(width * dpr)
       canvas!.height = Math.round(height * dpr)
       seed = 27183
-      const count = Math.min(density === 'medium' ? 160 : 110, Math.max(30, Math.round(width * height / (density === 'medium' ? 9000 : 14000))))
+      const count = Math.min(density === 'medium' ? 120 : 80, Math.max(24, Math.round(width * height / (density === 'medium' ? 9000 : 18000))))
       nodes = Array.from({ length: count }, () => ({
         x: random() * width, y: random() * height, phase: random() * Math.PI * 2, depth: 0.4 + random() * 0.6,
       }))
@@ -183,12 +188,12 @@ export function Atmosphere({ density = 'low' }: AtmosphereProps) {
     }
     // A restored context requires new GPU resources. Leave the static fallback until remount.
     const observer = new ResizeObserver(resize)
-    const intersection = new IntersectionObserver(entries => {
+    const intersection = createVisibilityObserver(entries => {
       visible = entries[0]?.isIntersecting ?? true
       sync()
     })
     observer.observe(host)
-    intersection.observe(host)
+    intersection?.observe(host)
     document.addEventListener('visibilitychange', sync)
     motion.addEventListener('change', sync)
     canvas.addEventListener('webglcontextlost', onLost)
@@ -196,7 +201,7 @@ export function Atmosphere({ density = 'low' }: AtmosphereProps) {
     return () => {
       if (frame) cancelAnimationFrame(frame)
       observer.disconnect()
-      intersection.disconnect()
+      intersection?.disconnect()
       document.removeEventListener('visibilitychange', sync)
       motion.removeEventListener('change', sync)
       canvas.removeEventListener('webglcontextlost', onLost)

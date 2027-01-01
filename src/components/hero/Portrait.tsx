@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
+import { useReducedMotion } from 'motion/react'
+import { createVisibilityObserver } from '../../motion/visibilityObserver'
 import {
   createCanvasRenderer,
   createWebGLRenderer,
@@ -8,7 +9,7 @@ import {
   type CloudRenderer,
 } from './portraitParticles'
 
-const PORTRAIT_SRC = '/images/portrait.webp'
+const PORTRAIT_SRC = `${import.meta.env.BASE_URL}images/portrait.webp`
 
 export function Portrait() {
   const reducedMotion = useReducedMotion()
@@ -27,29 +28,35 @@ export function Portrait() {
     let animation = 0
     let lastWidth = 0
     let lastHeight = 0
+    let visible = true
+    let rect: DOMRect | null = null
+    let lastTime = 0
     let renderer: CloudRenderer | null = null
     let cloud: ReturnType<typeof samplePortrait> | null = null
     const current: CloudInteraction = { tiltX: 0, tiltY: 0, lightX: 0, lightY: 0, intensity: 0 }
     const target: CloudInteraction = { ...current }
     const keys = Object.keys(current) as (keyof CloudInteraction)[]
 
-    function render() {
+    function render(time: number) {
       animation = 0
-      if (!renderer) return
-      if (document.hidden) return
+      if (!renderer || document.hidden || !visible) return
+      const step = 1 - Math.pow(0.86, Math.min(50, lastTime ? time - lastTime : 16.67) / 16.67)
+      lastTime = time
       let moving = false
       for (const key of keys) {
-        current[key] += (target[key] - current[key]) * 0.14
+        current[key] += (target[key] - current[key]) * step
         if (Math.abs(target[key] - current[key]) < 0.001) current[key] = target[key]
         else moving = true
       }
       renderer.draw(current)
       if (moving) schedule()
+      else lastTime = 0
     }
     function schedule() {
-      if (!animation) animation = requestAnimationFrame(render)
+      if (!animation && visible && !document.hidden) animation = requestAnimationFrame(render)
     }
     function resize() {
+      rect = null
       if (!renderer || !frame) return
       const { width, height } = frame.getBoundingClientRect()
       if (!width || !height || (width === lastWidth && height === lastHeight)) return
@@ -72,7 +79,7 @@ export function Portrait() {
     }
     function onPointerMove(event: PointerEvent) {
       if (reducedMotion || !frame || event.pointerType === 'touch') return
-      const rect = frame.getBoundingClientRect()
+      rect ??= frame.getBoundingClientRect()
       if (!rect.width || !rect.height) return
       const x = ((event.clientX - rect.left) / rect.width - 0.5) * 2
       const y = (0.5 - (event.clientY - rect.top) / rect.height) * 2
@@ -92,6 +99,7 @@ export function Portrait() {
       target.tiltX = target.tiltY = 0
       schedule()
     }
+    function invalidateRect() { rect = null }
 
     function onVisibilityChange() {
       if (document.hidden) {
@@ -102,6 +110,17 @@ export function Portrait() {
     document.addEventListener('visibilitychange', onVisibilityChange)
     const observer = new ResizeObserver(resize)
     observer.observe(frame)
+    const intersection = createVisibilityObserver(([entry]) => {
+      visible = entry?.isIntersecting ?? true
+      if (!visible) {
+        cancelAnimationFrame(animation)
+        animation = lastTime = 0
+        current.intensity = target.intensity = 0
+        current.tiltX = current.tiltY = target.tiltX = target.tiltY = 0
+      } else schedule()
+    })
+    intersection?.observe(frame)
+    window.addEventListener('scroll', invalidateRect, { passive: true })
     webgl.addEventListener('webglcontextlost', onContextLost)
     frame.addEventListener('pointermove', onPointerMove)
     frame.addEventListener('pointerleave', onPointerLeave)
@@ -125,6 +144,8 @@ export function Portrait() {
       cancelled = true
       image.onload = null
       observer.disconnect()
+      intersection?.disconnect()
+      window.removeEventListener('scroll', invalidateRect)
       document.removeEventListener('visibilitychange', onVisibilityChange)
       cancelAnimationFrame(animation)
       webgl.removeEventListener('webglcontextlost', onContextLost)
@@ -136,12 +157,7 @@ export function Portrait() {
   }, [reducedMotion])
 
   return (
-    <motion.div
-      className="portrait"
-      initial={reducedMotion ? false : { opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.8, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
-    >
+    <div className="portrait">
       <div
         ref={frameRef}
         className="portrait-image"
@@ -152,6 +168,6 @@ export function Portrait() {
         <canvas ref={webglRef} aria-hidden="true" hidden={fallback} />
         <canvas ref={canvasRef} aria-hidden="true" hidden={!fallback} />
       </div>
-    </motion.div>
+    </div>
   )
 }
